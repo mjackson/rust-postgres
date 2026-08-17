@@ -13,7 +13,7 @@ use tokio::net::TcpStream;
 use tokio::time;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::tls::{NoTls, NoTlsStream};
-use tokio_postgres::types::{Kind, Type};
+use tokio_postgres::types::{Format, FromSql, Kind, Type};
 use tokio_postgres::{
     AsyncMessage, Client, Config, Connection, Error, IsolationLevel, SimpleQueryMessage,
 };
@@ -23,6 +23,22 @@ mod parse;
 #[cfg(feature = "runtime")]
 mod runtime;
 mod types;
+
+#[derive(Debug, PartialEq)]
+struct RawValue(Vec<u8>);
+
+impl<'a> FromSql<'a> for RawValue {
+    fn from_sql(
+        _ty: &Type,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        Ok(Self(raw.to_vec()))
+    }
+
+    fn accepts(_ty: &Type) -> bool {
+        true
+    }
+}
 
 pin_project! {
     /// Polls `F` at most `polls_left` times returning `Some(F::Output)` if
@@ -189,6 +205,30 @@ async fn prepare_type_modifier() {
     assert_eq!(
         statement.columns()[2].type_modifier(),
         101 + varlena_header_length
+    );
+}
+
+#[tokio::test]
+async fn query_raw_with_result_formats() {
+    let client = connect("user=postgres").await;
+    let statement = client.prepare("SELECT 42::INT4, 42::INT4").await.unwrap();
+
+    let rows = client
+        .query_raw_with_result_formats(
+            &statement,
+            std::iter::empty::<i32>(),
+            &[Format::Text, Format::Binary],
+        )
+        .await
+        .unwrap()
+        .try_collect::<Vec<_>>()
+        .await
+        .unwrap();
+
+    assert_eq!(rows[0].get::<_, RawValue>(0), RawValue(b"42".to_vec()));
+    assert_eq!(
+        rows[0].get::<_, RawValue>(1),
+        RawValue(42_i32.to_be_bytes().to_vec())
     );
 }
 

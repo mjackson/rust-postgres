@@ -11,7 +11,7 @@ use crate::simple_query::SimpleQueryStream;
 #[cfg(feature = "runtime")]
 use crate::tls::MakeTlsConnect;
 use crate::tls::TlsConnect;
-use crate::types::{Oid, ToSql, Type};
+use crate::types::{Format, Oid, ToSql, Type};
 use crate::{
     CancelToken, CopyInSink, Error, Row, SimpleQueryMessage, Statement, ToStatement, Transaction,
     TransactionBuilder, copy_in, copy_out, prepare, query, simple_query, slice_iter,
@@ -428,6 +428,28 @@ impl Client {
     {
         let statement = statement.__convert().into_statement(&self.inner).await?;
         query::query(&self.inner, statement, params).await
+    }
+
+    /// The maximally flexible version of [`query_raw`] with explicit result formats.
+    ///
+    /// `result_formats` must contain zero entries to request text for every column, one entry to
+    /// request that format for every column, or one entry per result column.
+    ///
+    /// [`query_raw`]: #method.query_raw
+    pub async fn query_raw_with_result_formats<T, P, I>(
+        &self,
+        statement: &T,
+        params: I,
+        result_formats: &[Format],
+    ) -> Result<RowStream, Error>
+    where
+        T: ?Sized + ToStatement,
+        P: BorrowToSql,
+        I: IntoIterator<Item = P>,
+        I::IntoIter: ExactSizeIterator,
+    {
+        let statement = statement.__convert().into_statement(&self.inner).await?;
+        query::query_with_result_formats(&self.inner, statement, params, result_formats).await
     }
 
     /// Like `query`, but requires the types of query parameters to be explicitly specified.
